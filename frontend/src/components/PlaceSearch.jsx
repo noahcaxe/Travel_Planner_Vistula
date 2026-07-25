@@ -62,7 +62,7 @@ export default function PlaceSearch({ onSelect }) {
           {results.map((item) => (
             <div key={item.place_id} className="search-result-item" onClick={() => handleSelect(item)}>
               <div className="search-result-name">
-                📍 {item.name || item.display_name.split(',')[0]}
+                {item.name || item.display_name.split(',')[0]}
               </div>
               <div className="search-result-addr">{item.display_name}</div>
             </div>
