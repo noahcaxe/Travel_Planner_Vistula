@@ -41,13 +41,18 @@ services:
       - app
 
   caddy:
-    image: caddy:2-alpine
+    build: ./caddy
     container_name: travel_caddy
     restart: always
     ports:
       - "${HTTP_PORT:-8080}:80"
+      - "${HTTPS_PORT:-8443}:${HTTPS_PORT:-8443}"
+    environment:
+      DOMAIN: ${DOMAIN:-localhost}
+      HTTPS_PORT: ${HTTPS_PORT:-8443}
+      TLS_MODE: ${TLS_MODE:-internal}
+      CF_API_TOKEN: ${CF_API_TOKEN:-}
     volumes:
-      - ./caddy/Caddyfile:/etc/caddy/Caddyfile:ro
       - caddy_data:/data
       - caddy_config:/config
     depends_on:

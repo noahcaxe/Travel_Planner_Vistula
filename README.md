@@ -4,7 +4,7 @@ Full-stack travel planning application built with **FastAPI**, **React**, **Post
 
 Users can create personal travel projects and organize places inside them. Each project is linked to a user, and places are connected to projects. Integrates OpenStreetMap API for location search.
 
-🔗 **Live Demo:** [http://travel-planner.nazarsupertest.win:8080](http://travel-planner.nazarsupertest.win:8080)
+🔗 **Live Demo:** [https://travel-planner.nazarsupertest.win:8443](https://travel-planner.nazarsupertest.win:8443)
 
 ---
 
@@ -84,7 +84,8 @@ Travel_Planner_Vistula/
 │   └── nginx.conf         # serves the app, proxies /api to backend
 │
 ├── caddy/
-│   └── Caddyfile          # entry point, the only service with a published port
+│   ├── Dockerfile         # Caddy + Cloudflare DNS module
+│   └── Caddyfile          # entry point, HTTPS, the only service with published ports
 ├── deploy/
 │   ├── deploy.sh          # first deploy
 │   └── update.sh          # DB backup + pull + rebuild + restart
@@ -117,8 +118,14 @@ JWT_ALGORITHM=HS256
 ACCESS_TOKEN_EXPIRE_MINUTES=30
 REFRESH_TOKEN_EXPIRE_DAYS=7
 
-# Host port the site is published on (default 8080)
+# Host ports (HTTP only redirects to HTTPS)
 HTTP_PORT=8080
+HTTPS_PORT=8443
+
+# internal = self-signed certificate (local), letsencrypt = real one (server)
+TLS_MODE=internal
+DOMAIN=
+CF_API_TOKEN=
 ```
 
 ## Run Project
@@ -129,14 +136,15 @@ Build and start containers:
 docker compose up --build -d
 ```
 
-The site opens on `http://localhost:8080` (or the `HTTP_PORT` from `.env`).
+The site opens on `https://localhost:8443`. Locally Caddy uses a
+self-signed certificate, so the browser shows a warning: accept it.
 
-Only Caddy publishes a port. The backend and the database are reachable
+Only Caddy publishes ports. The backend and the database are reachable
 only inside the Docker network, so they never clash with other projects
 on the same host.
 
 ```
-browser → caddy :8080 → frontend (nginx) → /api/* → app :8000 → db :5432
+browser → caddy :8443 (HTTPS) → frontend (nginx) → /api/* → app :8000 → db :5432
 ```
 
 ## Database Setup
@@ -175,23 +183,40 @@ alembic upgrade head
 # Deployment (Oracle Cloud)
 
 The server also hosts another project that owns ports 80/443, so this one
-runs on its own port (`HTTP_PORT`, 8080) over plain HTTP.
+runs on its own ports: HTTPS on `HTTPS_PORT` (8443), and `HTTP_PORT` (8080)
+only redirects to it.
+
+Without port 80 Let's Encrypt can't use the usual HTTP challenge, so Caddy
+proves domain ownership through DNS instead (DNS-01 challenge): it creates
+a TXT record via the Cloudflare API. Certificates are renewed automatically
+and kept in the `caddy_data` volume.
+
+## Before the first deploy
+
+1. **DNS** (Cloudflare): A record `travel-planner` → server IP, **DNS only**
+   (grey cloud).
+2. **API token**: Cloudflare → My Profile → API Tokens → Create Token →
+   template *Edit zone DNS*, Zone Resources: only this domain.
+3. **Oracle Cloud Security List**: ingress TCP 8443 and 8080.
 
 ## First deploy
 
 ```bash
 git clone git@github-travel:noahcaxe/Travel_Planner_Vistula.git ~/travel
 cd ~/travel
-./deploy/deploy.sh   # or: HTTP_PORT=9090 ./deploy/deploy.sh
+./deploy/deploy.sh   # asks for the domain and the API token
 ```
 
 If `.env` is missing, the script generates it: a random database password
-and JWT secret, the other values default. `.env` is created once and never
+and JWT secret, the other values default. Then it asks for `DOMAIN` and
+`CF_API_TOKEN` (they can also be passed:
+`DOMAIN=... CF_API_TOKEN=... ./deploy/deploy.sh`). `.env` is created once and never
 overwritten. Keep it: the database password is set when the volume is first
 created, so a new `.env` won't match an existing database (the script
 refuses to generate one if the `travel_pgdata` volume already exists).
 
-Open the port (TCP 8080) in the Oracle Cloud Security List.
+The first certificate takes about a minute: `sudo docker compose logs -f caddy`
+should show `certificate obtained successfully`.
 
 ## Update
 
