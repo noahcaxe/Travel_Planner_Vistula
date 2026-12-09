@@ -4,8 +4,7 @@ Full-stack travel planning application built with **FastAPI**, **React**, **Post
 
 Users can create personal travel projects and organize places inside them. Each project is linked to a user, and places are connected to projects. Integrates OpenStreetMap API for location search.
 
-🔗 **Live Demo:** [https://frontend-travel-planner.onrender.com](https://frontend-travel-planner.onrender.com)  
-📖 **API Docs:** [https://travel-planner-vistula.onrender.com/docs](https://travel-planner-vistula.onrender.com/docs)
+🔗 **Live Demo:** [http://travel-planner.nazarsupertest.win:8080](http://travel-planner.nazarsupertest.win:8080)
 
 ---
 
@@ -52,7 +51,8 @@ Users can create personal travel projects and organize places inside them. Each 
 
 **Infrastructure**
 - Docker & Docker Compose
-- Render (cloud deployment)
+- Caddy (reverse proxy)
+- Oracle Cloud (deployment)
 
 ---
 
@@ -77,14 +77,20 @@ Travel_Planner_Vistula/
 │   └── requirements.txt
 │
 ├── frontend/
-│   └── src/
-│       ├── components/
-│       └── pages/
+│   ├── src/
+│   │   ├── components/
+│   │   └── pages/
 │   ├── Dockerfile
-│   └── nginx.conf
+│   └── nginx.conf         # serves the app, proxies /api to backend
 │
-├── docker-compose.yml     # local development only
-└── .env                   # local environment variables
+├── caddy/
+│   └── Caddyfile          # entry point, the only service with a published port
+├── deploy/
+│   ├── deploy.sh          # first deploy
+│   └── update.sh          # DB backup + pull + rebuild + restart
+├── backups/               # database dumps (not in git)
+├── docker-compose.yml
+└── .env                   # environment variables (not in git)
 ```
 
 ---
@@ -110,6 +116,9 @@ JWT_SECRET=super_secret_key
 JWT_ALGORITHM=HS256
 ACCESS_TOKEN_EXPIRE_MINUTES=30
 REFRESH_TOKEN_EXPIRE_DAYS=7
+
+# Host port the site is published on (default 8080)
+HTTP_PORT=8080
 ```
 
 ## Run Project
@@ -120,12 +129,22 @@ Build and start containers:
 docker compose up --build -d
 ```
 
+The site opens on `http://localhost:8080` (or the `HTTP_PORT` from `.env`).
+
+Only Caddy publishes a port. The backend and the database are reachable
+only inside the Docker network, so they never clash with other projects
+on the same host.
+
+```
+browser → caddy :8080 → frontend (nginx) → /api/* → app :8000 → db :5432
+```
+
 ## Database Setup
 
 Enter backend container:
 
 ```bash
-docker exec -it testapp sh
+docker exec -it travel_app sh
 ```
 
 Create initial migration:
@@ -153,39 +172,50 @@ alembic upgrade head
 
 ---
 
-# Deployment (Render)
+# Deployment (Oracle Cloud)
 
-The project is deployed on [Render](https://render.com) as three separate services:
+The server also hosts another project that owns ports 80/443, so this one
+runs on its own port (`HTTP_PORT`, 8080) over plain HTTP.
 
-| Service | Type | Description |
-|---|---|---|
-| PostgreSQL | Database | Managed PostgreSQL instance |
-| Backend | Web Service | FastAPI app via Docker |
-| Frontend | Web Service | React + Nginx via Docker |
+## First deploy
 
-**Backend environment variables on Render:**
-
-```env
-APP_NAME=Travel Project API
-DATABASE_URL=postgresql+asyncpg://user:password@host/dbname
-POSTGRES_USER=...
-POSTGRES_PASSWORD=...
-POSTGRES_DB=...
-POSTGRES_HOST=...
-POSTGRES_PORT=5432
-JWT_SECRET=...
-JWT_ALGORITHM=HS256
-ACCESS_TOKEN_EXPIRE_MINUTES=30
-REFRESH_TOKEN_EXPIRE_DAYS=7
+```bash
+git clone git@github-travel:noahcaxe/Travel_Planner_Vistula.git ~/travel
+cd ~/travel
+./deploy/deploy.sh   # creates .env from env_example on the first run, fill it in and run again
 ```
 
-> ⚠️ Free tier PostgreSQL on Render expires after 30 days.  
-> ⚠️ Free web services spin down after 15 minutes of inactivity (cold start ~1 min).  
-> ⚠️ `docker-compose.yml` is for local development only — not used on Render.
+Open the port (TCP 8080) in the Oracle Cloud Security List.
+
+## Update
+
+```bash
+./deploy/update.sh
+```
+
+The script:
+
+1. dumps the database to `backups/db_<date>.sql.gz` (keeps the latest 14)
+2. runs `git pull`
+3. builds the new images (the old version keeps running if the build fails)
+4. runs `docker compose down` and `docker compose up -d`
+
+Run the scripts **without** `sudo`: they add it to docker commands themselves,
+and `git pull` has to run as the user who owns the SSH key.
+
+## Restore a backup
+
+```bash
+gunzip -c backups/db_<date>.sql.gz | sudo docker compose exec -T db sh -c 'psql -U "$POSTGRES_USER" -d "$POSTGRES_DB"'
+```
 
 ---
 
 # API Documentation
+
+The backend port is not published, so Swagger is not available from outside.
+To open it locally, temporarily add `ports: ["8000:8000"]` to the `app`
+service in `docker-compose.yml`, then:
 
 | Interface | URL |
 |---|---|
@@ -230,7 +260,8 @@ REFRESH_TOKEN_EXPIRE_DAYS=7
 
 - Maximum 10 places per project
 - Users can access only their own projects
-- Logs are stored in `/logs`
+- Logs are stored in `logs/`
+- Database dumps are stored in `backups/`
 - All database schema changes should go through Alembic migrations
 
 ---

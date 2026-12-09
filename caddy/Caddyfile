@@ -1,0 +1,7 @@
+# Ports 80/443 on the server belong to another project, so this Caddy
+# listens on plain HTTP inside the container and docker-compose publishes
+# it on HTTP_PORT (default 8080).
+:80 {
+	encode zstd gzip
+	reverse_proxy frontend:80
+}
