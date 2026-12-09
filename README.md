@@ -182,8 +182,14 @@ runs on its own port (`HTTP_PORT`, 8080) over plain HTTP.
 ```bash
 git clone git@github-travel:noahcaxe/Travel_Planner_Vistula.git ~/travel
 cd ~/travel
-./deploy/deploy.sh   # creates .env from env_example on the first run, fill it in and run again
+./deploy/deploy.sh   # or: HTTP_PORT=9090 ./deploy/deploy.sh
 ```
+
+If `.env` is missing, the script generates it: a random database password
+and JWT secret, the other values default. `.env` is created once and never
+overwritten. Keep it: the database password is set when the volume is first
+created, so a new `.env` won't match an existing database (the script
+refuses to generate one if the `travel_pgdata` volume already exists).
 
 Open the port (TCP 8080) in the Oracle Cloud Security List.
 
