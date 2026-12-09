@@ -38,75 +38,93 @@ export async function login(email, password) {
 }
 
 export async function logout() {
-  return handle(await fetch(`${BASE}/auth/logout`, {
+  return authFetch(`/auth/logout`, {
     method: 'POST',
-    headers: authHeaders(),
-  }));
+  });
 }
 
-export async function refreshToken() {
+// The backend rotates refresh tokens: each one works only once. Requests that
+// fail with 401 at the same time share a single refresh call.
+let refreshing = null;
+
+async function refreshTokens() {
   const refresh_token = localStorage.getItem('refresh_token');
-  return handle(await fetch(`${BASE}/auth/refresh`, {
+  if (!refresh_token) throw new Error('No refresh token');
+  const data = await handle(await fetch(`${BASE}/auth/refresh`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ refresh_token }),
   }));
+  localStorage.setItem('access_token', data.access_token);
+  localStorage.setItem('refresh_token', data.refresh_token);
+  return data;
+}
+
+// fetch with the access token; on 401 refreshes the tokens once and retries.
+// If the session can't be refreshed, the app signs the user out.
+async function authFetch(path, options = {}) {
+  const send = () => fetch(`${BASE}${path}`, { ...options, headers: authHeaders() });
+  const res = await send();
+  if (res.status !== 401) return handle(res);
+
+  try {
+    refreshing ??= refreshTokens().finally(() => { refreshing = null; });
+    await refreshing;
+  } catch {
+    window.dispatchEvent(new Event('auth:expired'));
+    throw new Error('Session expired, please sign in again');
+  }
+  return handle(await send());
 }
 
 
 export async function getProjects() {
-  return handle(await fetch(`${BASE}/projects`, { headers: authHeaders() }));
+  return authFetch('/projects');
 }
 
 export async function createProject(data) {
-  return handle(await fetch(`${BASE}/projects`, {
+  return authFetch(`/projects`, {
     method: 'POST',
-    headers: authHeaders(),
     body: JSON.stringify(data),
-  }));
+  });
 }
 
 export async function updateProject(id, data) {
-  return handle(await fetch(`${BASE}/projects/${id}`, {
+  return authFetch(`/projects/${id}`, {
     method: 'PATCH',
-    headers: authHeaders(),
     body: JSON.stringify(data),
-  }));
+  });
 }
 
 export async function deleteProject(id) {
-  return handle(await fetch(`${BASE}/projects/${id}`, {
+  return authFetch(`/projects/${id}`, {
     method: 'DELETE',
-    headers: authHeaders(),
-  }));
+  });
 }
 
 
 export async function getPlaces(projectId) {
-  return handle(await fetch(`${BASE}/projects/${projectId}/places`, { headers: authHeaders() }));
+  return authFetch(`/projects/${projectId}/places`);
 }
 
 export async function addPlace(projectId, data) {
-  return handle(await fetch(`${BASE}/projects/${projectId}/places`, {
+  return authFetch(`/projects/${projectId}/places`, {
     method: 'POST',
-    headers: authHeaders(),
     body: JSON.stringify(data),
-  }));
+  });
 }
 
 export async function updatePlace(projectId, placeId, data) {
-  return handle(await fetch(`${BASE}/projects/${projectId}/places/${placeId}`, {
+  return authFetch(`/projects/${projectId}/places/${placeId}`, {
     method: 'PATCH',
-    headers: authHeaders(),
     body: JSON.stringify(data),
-  }));
+  });
 }
 
 export async function deletePlace(projectId, placeId) {
-  return handle(await fetch(`${BASE}/projects/${projectId}/places/${placeId}`, {
+  return authFetch(`/projects/${projectId}/places/${placeId}`, {
     method: 'DELETE',
-    headers: authHeaders(),
-  }));
+  });
 }
 
 

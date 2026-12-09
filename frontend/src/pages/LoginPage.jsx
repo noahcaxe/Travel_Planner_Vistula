@@ -3,8 +3,10 @@ import { useAuth, useToast } from '../app.jsx';
 import { login as apiLogin } from '../api.js';
 import FlightPath from '../components/FlightPath.jsx';
 import { IconPlane } from '../components/icons.jsx';
+import useTitle from '../hooks/useTitle.js';
 
 export default function LoginPage({ onSwitch }) {
+  useTitle('Sign in');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [error, setError] = useState('');

@@ -1,5 +1,5 @@
 import { BrowserRouter, Routes, Route, Navigate } from 'react-router-dom';
-import { createContext, useContext, useState, useCallback } from 'react';
+import { createContext, useContext, useState, useCallback, useEffect } from 'react';
 import LoginPage from './pages/LoginPage.jsx';
 import RegisterPage from './pages/RegisterPage.jsx';
 import ProjectsPage from './pages/ProjectsPage.jsx';
@@ -40,6 +40,17 @@ export default function App() {
     setToast({ msg, type });
     setTimeout(() => setToast(null), 3000);
   }, []);
+
+  // api.js fires this when the refresh token is no longer valid.
+  useEffect(() => {
+    function onExpired() {
+      localStorage.clear();
+      setToken(null);
+      showToast('Session expired, please sign in again', 'error');
+    }
+    window.addEventListener('auth:expired', onExpired);
+    return () => window.removeEventListener('auth:expired', onExpired);
+  }, [showToast]);
 
   return (
     <AuthContext.Provider value={{ token, login, logout }}>

@@ -3,8 +3,10 @@ import { useAuth, useToast } from '../app.jsx';
 import { register as apiRegister, login as apiLogin } from '../api.js';
 import FlightPath from '../components/FlightPath.jsx';
 import { IconPlane } from '../components/icons.jsx';
+import useTitle from '../hooks/useTitle.js';
 
 export default function RegisterPage() {
+  useTitle('Create account');
   const [form, setForm] = useState({ username: '', email: '', password: '' });
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(false);

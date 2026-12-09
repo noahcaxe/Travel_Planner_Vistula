@@ -3,6 +3,8 @@ import { useNavigate } from 'react-router-dom';
 import { useAuth, useToast } from '../app.jsx';
 import { getProjects, createProject, deleteProject, updateProject, logout as apiLogout } from '../api.js';
 import useReveal from '../hooks/useReveal.js';
+import useEscape from '../hooks/useEscape.js';
+import useTitle from '../hooks/useTitle.js';
 import FlightPath from '../components/FlightPath.jsx';
 import { IconPin, IconCalendar, IconEdit, IconTrash, IconPlus, IconLogout, IconCompass } from '../components/icons.jsx';
 
@@ -17,6 +19,7 @@ function ProjectModal({ project, onClose, onSaved }) {
   const [preview, setPreview] = useState(project?.cover_url || '');
   const toast = useToast();
   const isEdit = !!project;
+  useEscape(onClose);
 
   function handleUrlChange(e) {
     const val = e.target.value;
@@ -104,7 +107,7 @@ function ProjectModal({ project, onClose, onSaved }) {
               </div>
             )}
 
-            <div style={{ display: 'flex', gap: 12, justifyContent: 'flex-end', marginTop: 8 }}>
+            <div className="modal-actions">
               <button type="button" className="btn btn-secondary" onClick={onClose}>Cancel</button>
               <button type="submit" className="btn btn-primary" style={{ width: 'auto' }} disabled={loading}>
                 {loading ? 'Saving…' : isEdit ? 'Save changes' : 'Create project'}
@@ -126,10 +129,17 @@ export default function ProjectsPage() {
   const [projects, setProjects] = useState([]);
   const [loading, setLoading] = useState(true);
   const [modal, setModal] = useState(null);
+  const [query, setQuery] = useState('');
   const { logout } = useAuth();
   const toast = useToast();
   const navigate = useNavigate();
-  const revealRef = useReveal([projects.length, loading]);
+  const revealRef = useReveal([projects.length, loading, query]);
+  useTitle('My projects');
+
+  const q = query.trim().toLowerCase();
+  const shown = q
+    ? projects.filter((p) => `${p.name} ${p.description || ''}`.toLowerCase().includes(q))
+    : projects;
 
   async function load() {
     try {
@@ -167,7 +177,7 @@ export default function ProjectsPage() {
         <div className="topbar-logo"><IconCompass width={18} height={18} /> Travel Planner</div>
         <div className="topbar-actions">
           <button className="btn btn-ghost btn-sm" onClick={handleLogout}>
-            <IconLogout width={15} height={15} /> Sign out
+            <IconLogout width={15} height={15} /> <span className="btn-label">Sign out</span>
           </button>
         </div>
       </header>
@@ -181,12 +191,25 @@ export default function ProjectsPage() {
               <span>{projects.length} {projects.length === 1 ? 'trip' : 'trips'} planned</span>
             </h1>
           </div>
-          <button className="btn btn-primary" style={{ width: 'auto' }} onClick={() => setModal('create')}>
-            <IconPlus width={16} height={16} /> New project
-          </button>
+          <div className="page-actions">
+            <button className="btn btn-primary" style={{ width: 'auto' }} onClick={() => setModal('create')}>
+              <IconPlus width={16} height={16} /> New project
+            </button>
+          </div>
         </div>
 
         <FlightPath className="page-flightpath" data-reveal height={64} />
+
+        {projects.length > 1 && (
+          <input
+            className="search-input"
+            type="search"
+            value={query}
+            onChange={(e) => setQuery(e.target.value)}
+            placeholder="Search trips…"
+            aria-label="Search trips"
+          />
+        )}
 
         {loading ? (
           <div className="spinner" />
@@ -199,8 +222,15 @@ export default function ProjectsPage() {
                 <p className="empty-state-sub">Create your first travel project to get started.</p>
               </div>
             )}
-            {projects.map((p) => {
+            {projects.length > 0 && shown.length === 0 && (
+              <div className="empty-state">
+                <div className="empty-state-title">Nothing found</div>
+                <p className="empty-state-sub">No trips match “{query}”.</p>
+              </div>
+            )}
+            {shown.map((p) => {
               const count = p.places?.length ?? 0;
+              const visited = p.places?.filter((pl) => pl.visited).length ?? 0;
               return (
                 <div key={p.id} className="ticket-card" data-reveal onClick={() => navigate(`/projects/${p.id}`)}>
                   <div className="ticket-main">
@@ -225,6 +255,11 @@ export default function ProjectsPage() {
                           <span className="ticket-meta-item"><IconCalendar /> {formatDate(p.start_date)}</span>
                         )}
                       </div>
+                      {count > 0 && (
+                        <div className="ticket-progress" title={`${visited} of ${count} places visited`}>
+                          <span style={{ width: `${(visited / count) * 100}%` }} />
+                        </div>
+                      )}
                     </div>
                   </div>
 

@@ -1,10 +1,12 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useParams, useNavigate } from 'react-router-dom';
 import { MapContainer, TileLayer, Marker, Popup, useMap } from 'react-leaflet';
 import L from 'leaflet';
-import { getProjects, getPlaces, addPlace, deletePlace, updatePlace, logout as apiLogout } from '../api.js';
+import { getProjects, getPlaces, addPlace, deletePlace, updatePlace, updateProject, logout as apiLogout } from '../api.js';
 import { useAuth, useToast } from '../app.jsx';
 import PlaceSearch from '../components/PlaceSearch.jsx';
+import useEscape from '../hooks/useEscape.js';
+import useTitle from '../hooks/useTitle.js';
 import { IconArrowLeft, IconCheck, IconTrash, IconLogout, IconCompass, IconPin } from '../components/icons.jsx';
 
 delete L.Icon.Default.prototype._getIconUrl;
@@ -38,11 +40,29 @@ function FlyTo({ center }) {
   return null;
 }
 
+// Fits the map to all places whenever the set of places changes.
+function FitBounds({ places }) {
+  const map = useMap();
+  const key = places.map((p) => p.id).join(',');
+  useEffect(() => {
+    const points = places.filter((p) => p.latitude && p.longitude).map((p) => [p.latitude, p.longitude]);
+    if (points.length === 1) map.setView(points[0], 13);
+    else if (points.length > 1) map.fitBounds(points, { padding: [40, 40], maxZoom: 14 });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [key, map]);
+  return null;
+}
+
+function googleMapsUrl(place) {
+  return `https://www.google.com/maps/search/?api=1&query=${place.latitude},${place.longitude}`;
+}
+
 function AddPlaceModal({ projectId, onClose, onAdded }) {
   const [selected, setSelected] = useState(null);
   const [notes, setNotes] = useState('');
   const [loading, setLoading] = useState(false);
   const toast = useToast();
+  useEscape(onClose);
 
   async function handleAdd() {
     if (!selected) return;
@@ -96,7 +116,7 @@ function AddPlaceModal({ projectId, onClose, onAdded }) {
             />
           </div>
 
-          <div style={{ display: 'flex', gap: 12, justifyContent: 'flex-end' }}>
+          <div className="modal-actions">
             <button className="btn btn-secondary" onClick={onClose}>Cancel</button>
             <button className="btn btn-primary" style={{ width: 'auto' }} disabled={!selected || loading} onClick={handleAdd}>
               {loading ? 'Adding…' : 'Add place'}
@@ -120,6 +140,8 @@ export default function ProjectDetailPage() {
   const [flyTo, setFlyTo] = useState(null);
   const [showAddModal, setShowAddModal] = useState(false);
   const [activePlace, setActivePlace] = useState(null);
+  const mapRef = useRef(null);
+  useTitle(project?.name);
 
   async function load() {
     try {
@@ -156,9 +178,23 @@ export default function ProjectDetailPage() {
     }
   }
 
+  async function handleToggleCompleted() {
+    try {
+      const updated = await updateProject(id, { is_completed: !project.is_completed });
+      setProject(updated);
+      toast(updated.is_completed ? 'Trip marked as completed' : 'Trip marked as planned', 'success');
+    } catch (err) {
+      toast(err.message, 'error');
+    }
+  }
+
   function handlePlaceClick(place) {
     setActivePlace(place.id);
     if (place.latitude && place.longitude) setFlyTo([place.latitude, place.longitude]);
+    // On phones the map is above the list: bring it into view.
+    if (window.matchMedia('(max-width: 900px)').matches) {
+      mapRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    }
   }
 
   async function handleLogout() {
@@ -182,7 +218,7 @@ export default function ProjectDetailPage() {
         <div className="topbar-logo"><IconCompass width={18} height={18} /> Travel Planner</div>
         <div className="topbar-actions">
           <button className="btn btn-ghost btn-sm" onClick={handleLogout}>
-            <IconLogout width={15} height={15} /> Sign out
+            <IconLogout width={15} height={15} /> <span className="btn-label">Sign out</span>
           </button>
         </div>
       </header>
@@ -202,24 +238,33 @@ export default function ProjectDetailPage() {
               {project?.description && <span>{project.description}</span>}
             </h1>
           </div>
-          <button
-            className="btn btn-primary"
-            style={{ width: 'auto' }}
-            disabled={places.length >= 10}
-            onClick={() => setShowAddModal(true)}
-            title={places.length >= 10 ? 'Max 10 places per project' : ''}
-          >
-            <IconPin width={16} height={16} /> Add place
-          </button>
+          <div className="page-actions">
+            {project && (
+              <button className={`btn btn-secondary ${project.is_completed ? 'is-done' : ''}`} onClick={handleToggleCompleted}>
+                <IconCheck width={16} height={16} />
+                {project.is_completed ? 'Completed' : 'Mark as completed'}
+              </button>
+            )}
+            <button
+              className="btn btn-primary"
+              style={{ width: 'auto' }}
+              disabled={places.length >= 10}
+              onClick={() => setShowAddModal(true)}
+              title={places.length >= 10 ? 'Max 10 places per project' : ''}
+            >
+              <IconPin width={16} height={16} /> Add place
+            </button>
+          </div>
         </div>
 
         <div className="detail-layout">
-          <div className="map-container">
+          <div className="map-container" ref={mapRef}>
             <MapContainer center={defaultCenter} zoom={places.length > 0 ? 10 : 4} style={{ height: '100%', width: '100%' }}>
               <TileLayer
                 attribution='&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>'
                 url="https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png"
               />
+              <FitBounds places={places} />
               {flyTo && <FlyTo center={flyTo} />}
               {places.map((place, i) => place.latitude && (
                 <Marker
@@ -233,6 +278,8 @@ export default function ProjectDetailPage() {
                     {place.visited && <> — visited</>}
                     {place.address && <><br /><small>{place.address}</small></>}
                     {place.notes && <><br /><em style={{ fontSize: '0.8rem' }}>{place.notes}</em></>}
+                    <br />
+                    <a href={googleMapsUrl(place)} target="_blank" rel="noreferrer">Open in Google Maps ↗</a>
                   </Popup>
                 </Marker>
               ))}
