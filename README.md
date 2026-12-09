@@ -54,14 +54,18 @@ backend/
 │   ├── service/       # business logic layer
 │   ├── router/        # API endpoints
 │   ├── schemas/       # Pydantic schemas
-│   ├── db/            # database setup & session
-│   └── utils/
-│
+│   └── db/            # database setup & session
 ├── migrations/        # Alembic migrations
-├── logs/
 ├── Dockerfile
-├── requirements.txt
-└── docker-compose.yml
+└── requirements.txt
+
+frontend/              # React + Vite, served by nginx (proxies /api to backend)
+caddy/Caddyfile        # entry point, the only service with a published port
+deploy/
+├── deploy.sh          # first deploy
+└── update.sh          # DB backup + pull + rebuild + restart
+backups/               # database dumps (not in git)
+docker-compose.yml
 ```
 
 ---
@@ -86,6 +90,9 @@ JWT_ALGORITHM=HS256
 
 ACCESS_TOKEN_EXPIRE_MINUTES=30
 REFRESH_TOKEN_EXPIRE_DAYS=7
+
+# Host port the site is published on (default 8080)
+HTTP_PORT=8080
 ```
 
 ---
@@ -98,6 +105,57 @@ Build and start containers:
 docker compose up --build -d
 ```
 
+The site opens on `http://localhost:8080` (or the `HTTP_PORT` from `.env`).
+
+Only Caddy publishes a port. The backend and the database are reachable
+only inside the Docker network, so they never clash with other projects
+on the same host.
+
+```
+browser → caddy :8080 → frontend (nginx) → /api/* → app :8000 → db :5432
+```
+
+---
+
+# Deployment
+
+Live demo: **http://travel-planner.nazarsupertest.win:8080**
+
+The server also hosts another project that owns ports 80/443, so this one
+runs on its own port over plain HTTP.
+
+## First deploy
+
+```bash
+git clone git@github-travel:noahcaxe/Travel_Planner_Vistula.git ~/travel
+cd ~/travel
+./deploy/deploy.sh   # creates .env from env_example on the first run, fill it in and run again
+```
+
+Open the port (TCP 8080) in the Oracle Cloud Security List.
+
+## Update
+
+```bash
+./deploy/update.sh
+```
+
+The script:
+
+1. dumps the database to `backups/db_<date>.sql.gz` (keeps the latest 14)
+2. runs `git pull`
+3. builds the new images (the old version keeps running if the build fails)
+4. runs `docker compose down` and `docker compose up -d`
+
+Run the scripts **without** `sudo`: they add it to docker commands themselves,
+and `git pull` has to run as the user who owns the SSH key.
+
+## Restore a backup
+
+```bash
+gunzip -c backups/db_<date>.sql.gz | sudo docker compose exec -T db sh -c 'psql -U "$POSTGRES_USER" -d "$POSTGRES_DB"'
+```
+
 ---
 
 # Database Setup (IMPORTANT)
@@ -105,7 +163,7 @@ docker compose up --build -d
 ## Enter Backend Container
 
 ```bash
-docker exec -it testapp sh
+docker exec -it travel_app sh
 ```
 
 ---
@@ -168,17 +226,12 @@ alembic current
 
 # API Documentation
 
-Swagger UI:
+The backend port is not published, so Swagger is not available from outside.
+To open it locally, temporarily add `ports: ["8000:8000"]` to the `app`
+service in `docker-compose.yml`, then:
 
-```bash
-http://localhost:8000/docs
-```
-
-ReDoc:
-
-```bash
-http://localhost:8000/redoc
-```
+- Swagger UI: `http://localhost:8000/docs`
+- ReDoc: `http://localhost:8000/redoc`
 
 ---
 
@@ -222,7 +275,8 @@ http://localhost:8000/redoc
 
 - Maximum 10 places per project
 - Users can access only their own projects
-- Logs are stored in `/logs`
+- Logs are stored in `logs/`
+- Database dumps are stored in `backups/`
 - All database schema changes should go through Alembic migrations
 
 ---

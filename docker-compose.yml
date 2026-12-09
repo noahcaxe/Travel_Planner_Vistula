@@ -1,13 +1,13 @@
+name: travel
+
 services:
 
   app:
     build:
       context: ./backend
       dockerfile: Dockerfile
-    container_name: testapp
+    container_name: travel_app
     restart: always
-    ports:
-      - "8000:8000"
     depends_on:
       db:
         condition: service_healthy
@@ -19,12 +19,10 @@ services:
 
   db:
     image: postgres:16
-    container_name: testdb
+    container_name: travel_db
     restart: always
     env_file:
       - .env
-    ports:
-      - "5432:5432"
     volumes:
       - pgdata:/var/lib/postgresql/data
     healthcheck:
@@ -39,10 +37,23 @@ services:
       dockerfile: Dockerfile
     container_name: travel_frontend
     restart: always
-    ports:
-      - "3000:80"
     depends_on:
       - app
 
+  caddy:
+    image: caddy:2-alpine
+    container_name: travel_caddy
+    restart: always
+    ports:
+      - "${HTTP_PORT:-8080}:80"
+    volumes:
+      - ./caddy/Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+      - caddy_config:/config
+    depends_on:
+      - frontend
+
 volumes:
   pgdata:
+  caddy_data:
+  caddy_config:

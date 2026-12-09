@@ -13,3 +13,5 @@ JWT_ALGORITHM=str
 
 ACCESS_TOKEN_EXPIRE_MINUTES=int
 REFRESH_TOKEN_EXPIRE_DAYS=int
+# Host port for the site (80/443 are taken by another project)
+HTTP_PORT=8080
